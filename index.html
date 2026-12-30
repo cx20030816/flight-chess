@@ -368,7 +368,6 @@ async function endGame(winner) {
   const seconds = Math.round((Date.now() - state.startedAt) / 1000);
   log(`🏆 ${winner.name} 抵达终点，本局结束`);
   setStatus(`🏆 ${winner.name} 获胜（${state.round} 轮 / ${seconds}s）`);
-  setStatus(document.getElementById('status').textContent);
 
   try {
     const res = await fetch('/api/record', {
@@ -477,7 +476,6 @@ function reset() {
 }
 
 document.getElementById('roll').addEventListener('click', rollOnce);
-spinner = document.getElementById('reset');
 document.getElementById('reset').addEventListener('click', reset);
 
 state = newState();
