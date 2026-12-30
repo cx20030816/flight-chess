@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>飞行棋 · 多模型 AI 对战</title>
+<style>
+  :root {
+    --ink: #1b2430;
+    --ink-2: #5d6a77;
+    --line: #e3e8ef;
+    --bg: #f4f7fb;
+    --card: #ffffff;
+    --red: #e5484d;
+    --blue: #3b82f6;
+    --yellow: #f5a623;
+    --green: #2f9e44;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; line-height: 1.6; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 28px 18px 60px; }
+  header { margin-bottom: 20px; }
+  header h1 { margin: 0; font-size: 25px; letter-spacing: .5px; }
+  header p { margin: 4px 0 0; color: var(--ink-2); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 18px; align-items: start; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+  canvas { display: block; width: 100%; height: auto; }
+  .dice-row { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+  .dice {
+    width: 62px; height: 62px; border-radius: 14px; background: #f1f5f9; border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 700; color: var(--ink);
+    transition: transform .15s;
+  }
+  .dice.rolling { transform: rotate(12deg) scale(1.06); }
+  button { border: 0; border-radius: 12px; cursor: pointer; font-family: inherit; font-size: 15px; transition: opacity .2s; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  #roll { flex: 1; height: 46px; background: #1b2430; color: #fff; letter-spacing: 1px; }
+  #reset { width: 100%; height: 40px; margin-top: 10px; background: #eef2f7; color: var(--ink); }
+  .status { font-size: 13px; color: var(--ink-2); min-height: 20px; margin-bottom: 12px; }
+  .p-item { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 13px; }
+  .p-dot { width: 12px; height: 12px; border-radius: 50%; flex: 0 0 auto; }
+  .p-name { width: 92px; flex: 0 0 auto; }
+  .p-bar { flex: 1; height: 8px; background: #eef2f7; border-radius: 99px; overflow: hidden; }
+  .p-bar > i { display: block; height: 100%; width: 0; border-radius: 99px; transition: width .18s; }
+  .p-pct { width: 38px; text-align: right; color: var(--ink-2); font-size: 12px; }
+  .p-item.active { background: #f7fafc; border-radius: 10px; margin: 0 -6px; padding: 7px 6px; }
+  .log { margin-top: 12px; max-height: 208px; overflow: auto; font-size: 12.5px; color: var(--ink-2); border-top: 1px dashed var(--line); padding-top: 10px; }
+  .log div { padding: 2px 0; }
+  .section-title { font-size: 15px; margin: 22px 0 10px; }
+  .commentary { background: #fbfdff; border: 1px dashed #cddff5; border-radius: 12px; padding: 12px 14px; font-size: 14px; min-height: 54px; color: var(--ink); }
+  .commentary .ph { color: #9aa7b4; }
+  .lb-item { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+  .lb-item:last-child { border-bottom: 0; }
+  .lb-meta { color: var(--ink-2); font-size: 12px; }
+  .tag { display: inline-block; font-size: 11.5px; padding: 1px 8px; border-radius: 99px; background: #eef2f7; color: var(--ink-2); }
+  .stats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; font-size: 12px; color: var(--ink-2); }
+  .rules { font-size: 12.5px; color: var(--ink-2); }
+  .rules b { color: var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>✈ 飞行棋</h1>
+    <p>单机对战 3 个 AI · 撞机回起点 · 战绩入库 · AI 赛后解说</p>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <canvas id="board" width="620" height="620"></canvas>
+    </section>
+
+    <section class="card">
+      <div class="dice-row">
+        <div class="dice" id="dice">–</div>
+        <button id="roll">掷骰子</button>
+      </div>
+      <div class="status" id="status">轮到你（红方）掷骰子</div>
+      <div id="players"></div>
+      <button id="reset">重新开始</button>
+      <div class="log" id="log"></div>
+    </section>
+  </div>
+
+  <h2 class="section-title">AI 赛后解说</h2>
+  <div class="commentary" id="commentary"><span class="ph">整局结束后，豆包会给一段解说。</span></div>
+
+  <h2 class="section-title">战绩榜（Supabase）</h2>
+  <div class="stats" id="stats"></div>
+  <div class="card" id="leaderboard"><div class="lb-meta">加载中…</div></div>
+
+  <h2 class="section-title">规则</h2>
+  <div class="card rules">
+    <p><b>目标</b>：一架飞机绕场一周（52 格）回到中央终点，先到者胜。</p>
+    <p><b>撞机</b>：落在对手所在格子，对手直接退回起点。</p>
+    <p><b>加速格</b>：每边正中那格（深色圆点）踩中额外前进 3 格。</p>
+    <p><b>回合</b>：红 → 蓝 → 黄 → 绿 依次掷骰，超出一周按终点计算。</p>
+  </div>
+</div>
+
+<script>
+const W = 620, M = 56, SPAN = W - M * 2, GAP = SPAN / 12, TRACK = 52, HOME = 52;
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+
+const PLAYERS = [
+  { key: 'red', name: '你（红方）', color: '#e5484d', ai: false },
+  { key: 'blue', name: '蓝方 AI', color: '#3b82f6', ai: true },
+  { key: 'yellow', name: '黄方 AI', color: '#f5a623', ai: true },
+  { key: 'green', name: '绿方 AI', color: '#2f9e44', ai: true }
+];
+
+let state = null;
+
+function newState() {
+  return {
+    players: PLAYERS.map((p) => ({ ...p, hp: 0 })),
+    turn: 0,
+    round: 1,
+    over: false,
+    busy: false,
+    captures: 0,
+    startedAt: Date.now()
+  };
+}
+
+function cellXY(k) {
+  const side = Math.floor(k / 13), t = k % 13;
+  if (side === 0) return { x: M + t * GAP, y: M };
+  if (side === 1) return { x: M + SPAN, y: M + t * GAP };
+  if (side === 2) return { x: M + SPAN - t * GAP, y: M + SPAN };
+  return { x: M, y: M + SPAN - t * GAP };
+}
+
+function absOf(i) {
+  return (i * 13 + state.players[i].hp) % TRACK;
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, W);
+  const cx = W / 2, cy = W / 2;
+
+  // 中央终点
+  const quad = [
+    { a: -Math.PI / 2, b: 0, c: '#e5484d' },
+    { a: 0, b: Math.PI / 2, c: '#3b82f6' },
+    { a: Math.PI / 2, b: Math.PI, c: '#f5a623' },
+    { a: Math.PI, b: Math.PI * 1.5, c: '#2f9e44' }
+  ];
+  quad.forEach((q) => {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, 62, q.a, q.b);
+    ctx.closePath();
+    ctx.fillStyle = q.c + '22';
+    ctx.fill();
+  });
+  ctx.beginPath();
+  ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+  ctx.strokeStyle = '#dbe3ec';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#5d6a77';
+  ctx.font = '600 15px -apple-system, "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('终点', cx, cy + 5);
+
+  // 轨道格子
+  for (let k = 0; k < TRACK; k++) {
+    const p = cellXY(k);
+    const isStart = k % 13 === 0;
+    const isBoost = k % 13 === 6;
+    roundRect(p.x - 16, p.y - 16, 32, 32, 9);
+    if (isStart) {
+      const owner = PLAYERS[k / 13];
+      ctx.fillStyle = owner.color + '26';
+      ctx.strokeStyle = owner.color + '99';
+    } else if (isBoost) {
+      ctx.fillStyle = '#eaf3ff';
+      ctx.strokeStyle = '#b9d4f7';
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#e3e8ef';
+    }
+    ctx.lineWidth = 1.6;
+    ctx.fill();
+    ctx.stroke();
+    if (isBoost) {
+      ctx.fillStyle = '#3b82f6';
+      ctx.font = '11px -apple-system, sans-serif';
+      ctx.fillText('+3', p.x, p.y + 4);
+    }
+  }
+
+  // 飞机
+  state.players.forEach((pl, i) => {
+    let x, y;
+    if (pl.hp >= HOME) {
+      const ang = -Math.PI / 2 + i * (Math.PI / 2) + Math.PI / 4;
+      x = cx + Math.cos(ang) * 36;
+      y = cy + Math.sin(ang) * 36;
+    } else {
+      const p = cellXY(absOf(i));
+      x = p.x;
+      y = p.y + (i - 1.5) * 7;
+    }
+    ctx.beginPath();
+    ctx.arc(x, y, 12, 0, Math.PI * 2);
+    ctx.fillStyle = pl.color;
+    ctx.fill();
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    if (state.turn === i && !state.over) {
+      ctx.beginPath();
+      ctx.arc(x, y, 16.5, 0, Math.PI * 2);
+      ctx.strokeStyle = pl.color + '80';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#fff';
+    ctx.font = '13px -apple-system, sans-serif';
+    ctx.fillText('✈', x, y + 4.5);
+  });
+}
+
+function renderPanels() {
+  const box = document.getElementById('players');
+  box.innerHTML = state.players.map((p, i) => {
+    const pct = Math.round((p.hp / HOME) * 100);
+    return `<div class="p-item ${state.turn === i && !state.over ? 'active' : ''}">
+      <span class="p-dot" style="background:${p.color}"></span>
+      <span class="p-name">${p.name}</span>
+      <span class="p-bar"><i style="width:${pct}%;background:${p.color}"></i></span>
+      <span class="p-pct">${p.hp}/52</span>
+    </div>`;
+  }).join('');
+}
+
+function log(text) {
+  const el = document.getElementById('log');
+  const div = document.createElement('div');
+  div.textContent = text;
+  el.prepend(div);
+}
+
+function setStatus(text) {
+  document.getElementById('status').textContent = text;
+}
+
+function animate(i, from, to) {
+  return new Promise((resolve) => {
+    let cur = from;
+    const timer = setInterval(() => {
+      cur += 1;
+      state.players[i].hp = Math.min(cur, HOME);
+      draw();
+      renderPanels();
+      if (cur >= to) {
+        clearInterval(timer);
+        setTimeout(resolve, 120);
+      }
+    }, 95);
+  });
+}
+
+function refreshControls() {
+  const btn = document.getElementById('roll');
+  btn.disabled = state.over || state.busy || state.players[state.turn].ai;
+  if (!state.over && !state.players[state.turn].ai) {
+    setStatus('轮到你（红方）掷骰子');
+  }
+}
+
+async function rollOnce() {
+  if (state.over || state.busy) return;
+  state.busy = true;
+  refreshControls();
+
+  const i = state.turn;
+  const p = state.players[i];
+  const roll = 1 + Math.floor(Math.random() * 6);
+  const dice = document.getElementById('dice');
+  dice.textContent = roll;
+  dice.classList.add('rolling');
+  setTimeout(() => dice.classList.remove('rolling'), 160);
+
+  setStatus(`${p.name} 掷出 ${roll}`);
+  log(`${p.name} 掷出 ${roll}`);
+
+  const from = p.hp;
+  const to = Math.min(from + roll, HOME);
+  await animate(i, from, to);
+
+  if (p.hp < HOME) {
+    const cell = absOf(i);
+    state.players.forEach((q, j) => {
+      if (j !== i && q.hp < HOME && absOf(j) === cell) {
+        q.hp = 0;
+        state.captures += 1;
+        log(`💥 ${p.name} 撞回起点的是 ${q.name}`);
+      }
+    });
+  }
+
+  if (p.hp < HOME && absOf(i) % 13 === 6) {
+    log(`🚀 ${p.name} 踩中加速格，再前进 3 格`);
+    const from2 = p.hp;
+    await animate(i, from2, Math.min(from2 + 3, HOME));
+    if (p.hp < HOME) {
+      const cell2 = absOf(i);
+      state.players.forEach((q, j) => {
+        if (j !== i && q.hp < HOME && absOf(j) === cell2) {
+          q.hp = 0;
+          state.captures += 1;
+          log(`💥 加速后再次撞回 ${q.name}`);
+        }
+      });
+    }
+  }
+
+  draw();
+  renderPanels();
+
+  if (p.hp >= HOME) {
+    endGame(p);
+    return;
+  }
+
+  nextTurn();
+  state.busy = false;
+  refreshControls();
+  maybeAiTurn();
+}
+
+function nextTurn() {
+  state.turn = (state.turn + 1) % state.players.length;
+  if (state.turn === 0) state.round += 1;
+}
+
+function maybeAiTurn() {
+  if (state.over) return;
+  const p = state.players[state.turn];
+  if (!p.ai) {
+    setStatus('轮到你（红方）掷骰子');
+    return;
+  }
+  setStatus(`${p.name} 思考中…`);
+  setTimeout(() => rollOnce(), 700);
+}
+
+async function endGame(winner) {
+  state.over = true;
+  state.busy = true;
+  refreshControls();
+  draw();
+  const seconds = Math.round((Date.now() - state.startedAt) / 1000);
+  log(`🏆 ${winner.name} 抵达终点，本局结束`);
+  setStatus(`🏆 ${winner.name} 获胜（${state.round} 轮 / ${seconds}s）`);
+  setStatus(document.getElementById('status').textContent);
+
+  try {
+    const res = await fetch('/api/record', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        winner_color: winner.key,
+        rounds: state.round,
+        duration_seconds: seconds
+      })
+    });
+    const data = await res.json();
+    if (data.saved) {
+      log('🗂 战绩已写入 Supabase');
+    } else {
+      log(`⚠️ 战绩未入库：${data.reason || '未知原因'}`);
+    }
+  } catch (e) {
+    log(`⚠️ 战绩写入失败：${e.message}`);
+  }
+
+  loadLeaderboard();
+  commentary(winner, seconds);
+}
+
+function commentary(winner, seconds) {
+  const box = document.getElementById('commentary');
+  box.textContent = '';
+  fetch('/api/commentary', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      winner_name: winner.name,
+      rounds: state.round,
+      captures: state.captures,
+      duration_seconds: seconds
+    })
+  })
+    .then(async (res) => {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let buffer = '';
+      let text = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split('\n\n');
+        buffer = chunks.pop() || '';
+        for (const chunk of chunks) {
+          const line = chunk.trim();
+          if (!line.startsWith('data:')) continue;
+          let msg;
+          try { msg = JSON.parse(line.slice(5).trim()); } catch (e) { continue; }
+          if (msg.type === 'delta') {
+            text += msg.content;
+            box.textContent = text;
+          } else if (msg.type === 'error') {
+            box.textContent = '解说生成失败：' + msg.message;
+          }
+        }
+      }
+    })
+    .catch((e) => {
+      box.textContent = '解说生成失败：' + e.message;
+    });
+}
+
+async function loadLeaderboard() {
+  const box = document.getElementById('leaderboard');
+  const statsBox = document.getElementById('stats');
+  try {
+    const res = await fetch('/api/leaderboard?limit=8');
+    const data = await res.json();
+    if (!data.items || data.items.length === 0) {
+      box.innerHTML = `<div class="lb-meta">${data.note || data.error || '还没有战绩，先玩一局吧'}</div>`;
+      statsBox.textContent = '';
+      return;
+    }
+    const names = { red: '红方', blue: '蓝方', yellow: '黄方', green: '绿方' };
+    statsBox.innerHTML = Object.entries(data.stats || {})
+      .map(([k, v]) => `<span class="tag">${names[k] || k} ${v} 胜</span>`)
+      .join(' ');
+    box.innerHTML = data.items.map((it) => {
+      const time = new Date(it.created_at).toLocaleString('zh-CN', { hour12: false });
+      return `<div class="lb-item">
+        <span><b>${it.winner_name}</b> 获胜 <span class="tag">${it.rounds} 轮</span></span>
+        <span class="lb-meta">${it.duration_seconds}s · ${time}</span>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    box.innerHTML = `<div class="lb-meta">读取战绩失败：${e.message}</div>`;
+  }
+}
+
+function reset() {
+  state = newState();
+  document.getElementById('log').innerHTML = '';
+  document.getElementById('dice').textContent = '–';
+  document.getElementById('commentary').innerHTML = '<span class="ph">整局结束后，豆包会给一段解说。</span>';
+  draw();
+  renderPanels();
+  refreshControls();
+  setStatus('轮到你（红方）掷骰子');
+  log('新的一局开始');
+}
+
+document.getElementById('roll').addEventListener('click', rollOnce);
+spinner = document.getElementById('reset');
+document.getElementById('reset').addEventListener('click', reset);
+
+state = newState();
+draw();
+renderPanels();
+refreshControls();
+loadLeaderboard();
+</script>
+</body>
+</html>
